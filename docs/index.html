@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>VLNA — 1D finite-element wave table</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="styles.css?v=15" />
+  </head>
+  <body>
+    <div class="app">
+      <header class="header">
+        <div class="brand">
+          <h1>VLNA</h1>
+          <p>
+            1D planar waves on even/odd impedance interfaces — impulse
+            <i>I</i> = σ S Δt and momentum <i>H</i> = m uₚ, eqs. (34), (36), (38).
+          </p>
+        </div>
+        <div class="status">
+          <span id="t-label">t = 0</span>
+          <span id="step-label">step 0 / 24</span>
+          <span id="parity-label">next: even interfaces</span>
+          <span id="e-label">E / E₀ = 1</span>
+        </div>
+      </header>
+
+      <aside class="panel">
+        <section>
+          <h2>Example</h2>
+          <label>
+            Preset
+            <select id="preset">
+              <option value="empty">Empty (build your own)</option>
+              <option value="hammer" selected>Hammer → anvil (steel–steel)</option>
+              <option value="sandwich">Sandwich + free-field pads</option>
+              <option value="inserts">Steel bar + impedance insert pairs</option>
+              <option value="bezChyb">Bez chyb (shaped + PMMA)</option>
+            </select>
+          </label>
+        </section>
+
+        <section>
+          <h2>Layers → elements (Δx = C Δt each)</h2>
+          <p class="hint">
+            Each layer needs <strong>n ≥ 2</strong> identical elements (pairs at edges, hammer, and
+            inserts). Edge pads use free-field <i>Z</i>₀ = ρ₀<i>C</i>₀ (non-zero).
+          </p>
+          <div class="layers-table-wrap">
+            <table id="layers-table">
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>ρ<br><span class="unit">kg/m³</span></th>
+                  <th>C<br><span class="unit">m/s</span></th>
+                  <th>Z<br><span class="unit">Pa·s/m</span></th>
+                  <th>n</th>
+                  <th>u₀<br><span class="unit">m/s</span></th>
+                  <th>σ₀<br><span class="unit">Pa</span></th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="seg-body"></tbody>
+            </table>
+          </div>
+          <div class="layer-actions">
+            <button type="button" id="add-seg" class="btn ghost">Add layer</button>
+            <button type="button" id="btn-download-layers" class="btn ghost btn-small">Download layers</button>
+            <button type="button" id="btn-upload-layers" class="btn ghost btn-small">Upload layers</button>
+            <input id="layers-file" type="file" accept=".csv,text/csv,text/plain" hidden />
+          </div>
+        </section>
+
+        <section>
+          <h2>Step &amp; mesh</h2>
+          <label>
+            Δt <span class="unit-inline">[s]</span>
+            <input id="dt" type="number" step="any" value="0.00000128" />
+          </label>
+          <label>
+            Area S <span class="unit-inline">[m²]</span>
+            <input id="area" type="number" step="any" value="0.0001" />
+          </label>
+          <label>
+            Steps / frame
+            <input id="speed" type="range" min="1" max="8" value="1" />
+          </label>
+          <label>
+            Max steps (0 = unlimited)
+            <input id="max-steps" type="number" min="0" step="1" value="48" />
+          </label>
+          <label>
+            Impedance probe
+            <select id="iface"></select>
+          </label>
+        </section>
+
+        <section>
+          <h2>Sample at (t, x)</h2>
+          <p class="hint">Pick a recorded time step and element (or enter \(x\) / \(t\) to snap to nearest).</p>
+          <label>
+            Time step
+            <select id="sample-step"></select>
+          </label>
+          <label>
+            Element / distance
+            <select id="sample-elem"></select>
+          </label>
+          <div class="sample-coords">
+            <label>
+              t <span class="unit-inline">[s]</span>
+              <input id="sample-t" type="number" step="any" />
+            </label>
+            <label>
+              x <span class="unit-inline">[m]</span>
+              <input id="sample-x" type="number" step="any" />
+            </label>
+          </div>
+          <dl class="sample-readout" id="sample-readout">
+            <div><dt>I</dt><dd>—</dd></div>
+            <div><dt>H</dt><dd>—</dd></div>
+            <div><dt>σ</dt><dd>—</dd></div>
+            <div><dt>uₚ</dt><dd>—</dd></div>
+          </dl>
+          <button type="button" id="btn-copy-sample" class="btn ghost btn-small">Download sample</button>
+        </section>
+
+        <section class="controls">
+          <button type="button" id="btn-reset" class="btn">Reset</button>
+          <button type="button" id="btn-step" class="btn ghost">Step</button>
+          <button type="button" id="btn-play" class="btn primary">Play</button>
+        </section>
+
+        <section class="legend">
+          <h2>Legend</h2>
+          <dl class="legend-list">
+            <div><dt><i>I</i></dt><dd>impulse of force = σ S Δt <span class="unit-inline">[N·s]</span></dd></div>
+            <div><dt><i>H</i></dt><dd>momentum = m uₚ <span class="unit-inline">[kg·m/s]</span></dd></div>
+            <div><dt>σ</dt><dd>normal stress (compression &gt; 0) <span class="unit-inline">[Pa]</span></dd></div>
+            <div><dt>uₚ</dt><dd>particle velocity <span class="unit-inline">[m/s]</span></dd></div>
+            <div><dt>Z</dt><dd>acoustic impedance = ρ C <span class="unit-inline">[Pa·s/m]</span></dd></div>
+            <div><dt>m</dt><dd>element mass = Z S Δt <span class="unit-inline">[kg]</span></dd></div>
+            <div><dt>Δx</dt><dd>element length = C Δt <span class="unit-inline">[m]</span></dd></div>
+            <div><dt>n</dt><dd>elements in layer (pairs, ≥ 2)</dd></div>
+            <div><dt>↓</dt><dd>edge element copied, not updated</dd></div>
+          </dl>
+          <ul class="legend-swatches">
+            <li><span class="swatch swatch-sigma"></span> σ — solid red (profile)</li>
+            <li><span class="swatch swatch-u"></span> uₚ — dashed blue (profile)</li>
+            <li><span class="swatch swatch-even"></span> even step — interfaces 2|3, 4|5, …</li>
+            <li><span class="swatch swatch-odd"></span> odd step — interfaces 1|2, 3|4, …</li>
+            <li><span class="swatch swatch-init"></span> initial / final rows (or columns) in Tables 1–2</li>
+          </ul>
+        </section>
+
+        <p class="footnote">
+          Hammer cycle: total momentum <i>H</i>₀ accumulates in the last body element at the
+          right pad; the next step launches a tensile wave (−<i>I</i>) to the left while
+          particles (+<i>H</i>) still move +<i>x</i>. At the left hammer–pad interface,
+          <i>I</i>+<i>H</i> in one step restores the edge momentum to <i>H</i>₀; that state
+          cannot hold, so a new stress wave forms and the process repeats. Rod and hammer
+          drift +<i>x</i> as a sum of those velocity increments. The scheme has no heat or
+          acoustic losses, and after impact the hammer–body joint also transmits tension
+          (separation is not modelled).
+        </p>
+      </aside>
+
+      <main class="viz">
+        <figure class="card">
+          <figcaption>
+            Spatial profile
+            <span class="caption-legend"><span class="swatch swatch-sigma"></span> σ [Pa] <span class="swatch swatch-u"></span> uₚ [m/s]</span>
+          </figcaption>
+          <canvas id="canvas-profile"></canvas>
+        </figure>
+        <figure class="card">
+          <figcaption>Impedance plane σ [Pa] – uₚ [m/s] at probe</figcaption>
+          <canvas id="canvas-impedance"></canvas>
+        </figure>
+        <figure class="card card-table">
+          <figcaption>
+            <span>Table 1 — I [N·s] ; H [kg·m/s] vs time (columns = elements)</span>
+            <span class="table-tools">
+              <button type="button" id="btn-copy-summary" class="btn ghost btn-small">I/H summary</button>
+              <button type="button" id="btn-copy-interface" class="btn ghost btn-small">Interface trace</button>
+              <button type="button" id="btn-copy-table" class="btn ghost btn-small">Download CSV</button>
+            </span>
+          </figcaption>
+          <div class="step-table-wrap" id="step-table-wrap">
+            <table id="step-table"></table>
+          </div>
+        </figure>
+        <figure class="card card-table">
+          <figcaption>
+            <span>Table 2 — I [N·s] ; H [kg·m/s] vs distance (rows = x, columns = time)</span>
+            <span class="table-tools">
+              <button type="button" id="btn-copy-dist-table" class="btn ghost btn-small">Download CSV</button>
+            </span>
+          </figcaption>
+          <div class="step-table-wrap" id="dist-table-wrap">
+            <table id="dist-table" class="dist-table"></table>
+          </div>
+        </figure>
+      </main>
+    </div>
+    <script type="module" src="js/app.js?v=16"></script>
+  </body>
+</html>
