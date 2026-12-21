@@ -100,8 +100,12 @@ const state = {
   sim: null,
   e0: 1,
   history: [],
+  initial: null,
+  mesh: null,
   lastSnap: null,
   tableDirty: true,
+  tableBuilt: false,
+  paintedCount: 0,
   lastTablePaint: 0,
 };
 
@@ -207,26 +211,24 @@ function refreshSampleControls() {
   }
   els.sampleStep.disabled = false;
   els.sampleElem.disabled = false;
-  hist.forEach((row, i) => {
+  const shown = tableHistory();
+  shown.forEach((row, i) => {
     const opt = document.createElement("option");
     opt.value = String(i);
     const tag = row.k === 0 ? "t₀" : `t₀ + ${row.k}Δt`;
     opt.textContent = `k=${row.k} · ${tag} · t=${fmt(row.t)} s`;
     els.sampleStep.appendChild(opt);
   });
-  state.sampleStepIdx = Math.min(prevStep, hist.length - 1);
+  state.sampleStepIdx = Math.min(prevStep, shown.length - 1);
   // Prefer latest step when history grows past previous selection at the end
-  if (prevStep === hist.length - 2 && hist.length > 1) state.sampleStepIdx = hist.length - 1;
+  if (prevStep === shown.length - 2 && shown.length > 1) state.sampleStepIdx = shown.length - 1;
   els.sampleStep.value = String(state.sampleStepIdx);
 
-  const els0 = hist[0].elements;
+  const els0 = state.mesh || [];
   els0.forEach((e, i) => {
     const opt = document.createElement("option");
     opt.value = String(i);
-    const sub =
-      e.elementInLayer > 1 || els0.filter((x) => x.name === e.name).length > 1
-        ? ` #${e.elementInLayer}`
-        : "";
+    const sub = e.repeated ? ` #${e.elementInLayer}` : "";
     opt.textContent = `${i + 1} · ${e.name}${sub} · x=${fmt(e.xc)} m`;
     els.sampleElem.appendChild(opt);
   });
@@ -237,16 +239,16 @@ function refreshSampleControls() {
 }
 
 function syncSampleCoordInputs() {
-  const row = state.history[state.sampleStepIdx];
+  const row = tableHistory()[state.sampleStepIdx];
   if (!row || !els.sampleT || !els.sampleX) return;
-  const e = row.elements[state.sampleElemIdx];
+  const e = state.mesh?.[state.sampleElemIdx];
   if (!e) return;
   els.sampleT.value = String(row.t);
   els.sampleX.value = String(e.xc);
 }
 
 function nearestHistoryIndexByT(t) {
-  const hist = state.history;
+  const hist = tableHistory();
   if (!hist.length) return 0;
   let best = 0;
   let bestD = Math.abs(hist[0].t - t);
@@ -275,11 +277,12 @@ function nearestElementIndexByX(x, elements) {
 }
 
 function getSample() {
-  const row = state.history[state.sampleStepIdx];
+  const row = tableHistory()[state.sampleStepIdx];
   if (!row) return null;
-  const e = row.elements[state.sampleElemIdx];
-  if (!e) return null;
-  return { row, e, stepIdx: state.sampleStepIdx, elemIdx: state.sampleElemIdx };
+  const dyn = row.elements[state.sampleElemIdx];
+  const geo = state.mesh?.[state.sampleElemIdx];
+  if (!dyn || !geo) return null;
+  return { row, e: { ...geo, ...dyn }, stepIdx: state.sampleStepIdx, elemIdx: state.sampleElemIdx };
 }
 
 function renderSampleReadout(sample) {
@@ -449,9 +452,32 @@ function applyLayers(layers) {
 
 function fmt(v) {
   if (!Number.isFinite(v)) return "—";
+  if (v === 0) return "0";
   const a = Math.abs(v);
-  if (a !== 0 && (a < 1e-3 || a >= 1e4)) return v.toExponential(3);
-  return v.toPrecision(4);
+  if (a < 1e-4 || a >= 1e8) return v.toExponential(6);
+  return String(Number(v.toPrecision(8)));
+}
+
+function tableHistory() {
+  if (!state.history.length) return state.initial ? [state.initial] : [];
+  if (state.history[0].k === 0 || !state.initial) return state.history;
+  return [state.initial, ...state.history];
+}
+
+function meshOf(elements) {
+  const counts = new Map();
+  for (const e of elements) counts.set(e.name, (counts.get(e.name) || 0) + 1);
+  return elements.map((e) => ({
+    name: e.name,
+    elementInLayer: e.elementInLayer,
+    repeated: (counts.get(e.name) || 0) > 1,
+    z: e.z,
+    m: e.m,
+    dx: e.dx,
+    x0: e.x0,
+    x1: e.x1,
+    xc: e.xc,
+  }));
 }
 
 function syncMaxSteps() {
@@ -471,114 +497,126 @@ function maxLabel() {
 
 function recordSnapshot(snap) {
   state.lastSnap = snap;
-  state.history.push({
+  if (!state.mesh || snap.k === 0) state.mesh = meshOf(snap.elements);
+  const row = {
     k: snap.k,
     t: snap.t,
     parity: snap.nextParity,
     elements: snap.elements.map((e) => ({
-      name: e.name,
-      elementInLayer: e.elementInLayer,
-      z: e.z,
-      m: e.m,
-      dx: e.dx,
-      x0: e.x0,
-      x1: e.x1,
-      xc: e.xc,
       I: e.I,
       H: e.H,
       sigma: e.sigma,
       u: e.u,
       copied: e.copied,
     })),
-  });
+  };
+  if (snap.k === 0) state.initial = row;
+  state.history.push(row);
   if (state.history.length > HISTORY_CAP) state.history.shift();
   state.tableDirty = true;
 }
 
+function stepCells(row) {
+  return row.elements
+    .map((e) => {
+      const arrow = e.copied ? `<span class="copied" title="copied, not updated">↓</span>` : "";
+      return `<td class="${e.copied ? "is-copied" : ""}">${arrow}<span class="ih">${fmt(e.I)}</span><span class="ih">${fmt(e.H)}</span></td>`;
+    })
+    .join("");
+}
+
+function stepRowHtml(row, final) {
+  const tag = row.k === 0 ? "t = t₀" : `t₀ + ${row.k}Δt`;
+  const who =
+    row.k === 0 ? "I₀ ; H₀ (initial)" : row.k % 2 === 1 ? "even interfaces" : "odd interfaces";
+  const rowClass = row.k === 0 ? "row-initial" : final ? "row-final" : "";
+  return `<tr class="${rowClass}" data-k="${row.k}"><th class="sticky-col">${tag}<br><span class="th-name">${who}</span></th>${stepCells(row)}</tr>`;
+}
+
 function renderVlnaTable() {
-  const hist = state.history;
-  if (!hist.length) {
+  const hist = tableHistory();
+  const mesh = state.mesh;
+  if (!hist.length || !mesh?.length) {
     els.stepTable.innerHTML = "<tbody><tr><td>No steps yet.</td></tr></tbody>";
     return;
   }
-  const n = hist[0].elements.length;
-  const head = `<tr><th class="sticky-col">Table 1</th>${hist[0].elements
+  const head = `<tr><th class="sticky-col">Table 1</th>${mesh
     .map((e, i) => {
-      const sub =
-        e.elementInLayer > 1 || hist[0].elements.filter((x) => x.name === e.name).length > 1
-          ? `<span class="th-sub">#${e.elementInLayer}</span>`
-          : "";
+      const sub = e.repeated ? `<span class="th-sub">#${e.elementInLayer}</span>` : "";
       return `<th>${i + 1}<br><span class="th-name">${e.name}</span>${sub}</th>`;
     })
     .join("")}</tr>`;
-  const metaRow = (label, key, digits) =>
-    `<tr><th class="sticky-col">${label}</th>${hist[0].elements
-      .map((e) => `<td>${fmt(e[key])}</td>`)
-      .join("")}</tr>`;
-
-  const stepRows = hist
-    .map((row, ri) => {
-      const tag = row.k === 0 ? "t = t₀" : `t₀ + ${row.k}Δt`;
-      const who =
-        row.k === 0
-          ? "I₀ ; H₀ (initial)"
-          : row.k % 2 === 1
-            ? "even interfaces"
-            : "odd interfaces";
-      const rowClass =
-        row.k === 0 ? "row-initial" : ri === hist.length - 1 && row.k > 0 ? "row-final" : "";
-      const cells = row.elements
-        .map((e) => {
-          const arrow = e.copied ? `<span class="copied" title="copied, not updated">↓</span>` : "";
-          return `<td class="${e.copied ? "is-copied" : ""}">${arrow}<span class="ih">${fmt(e.I)}</span><span class="ih">${fmt(e.H)}</span></td>`;
-        })
-        .join("");
-      return `<tr class="${rowClass}"><th class="sticky-col">${tag}<br><span class="th-name">${who}</span></th>${cells}</tr>`;
-    })
-    .join("");
-
+  const metaRow = (label, key) =>
+    `<tr><th class="sticky-col">${label}</th>${mesh.map((e) => `<td>${fmt(e[key])}</td>`).join("")}</tr>`;
+  const stepRows = hist.map((row, ri) => stepRowHtml(row, ri === hist.length - 1 && row.k > 0)).join("");
   els.stepTable.innerHTML = `<thead>${head}</thead><tbody>${metaRow("Z [Pa·s/m]", "z")}${metaRow("m [kg]", "m")}${metaRow("Δx [m]", "dx")}${stepRows}</tbody>`;
 }
 
+function distHeadCell(row, final) {
+  const tag = row.k === 0 ? "t₀" : `+${row.k}Δt`;
+  const who = row.k === 0 ? "I₀ ; H₀" : row.k % 2 === 1 ? "even" : "odd";
+  const cls = row.k === 0 ? "row-initial" : final ? "row-final" : "";
+  return `<th class="${cls}" data-k="${row.k}">${tag}<br><span class="th-name">${who}</span></th>`;
+}
+
+function distCell(row, i) {
+  const e = row.elements[i];
+  if (!e) return `<td data-k="${row.k}">—</td>`;
+  const arrow = e.copied ? `<span class="copied" title="copied, not updated">↓</span>` : "";
+  return `<td data-k="${row.k}" class="${e.copied ? "is-copied" : ""}">${arrow}<span class="ih">${fmt(e.I)}</span><span class="ih">${fmt(e.H)}</span></td>`;
+}
+
 function renderDistanceTable() {
-  const hist = state.history;
+  const hist = tableHistory();
+  const mesh = state.mesh;
   if (!els.distTable) return;
-  if (!hist.length || !hist[0].elements.length) {
+  if (!hist.length || !mesh?.length) {
     els.distTable.innerHTML = "<tbody><tr><td>No elements yet.</td></tr></tbody>";
     return;
   }
-  const els0 = hist[0].elements;
   const head = `<tr><th class="sticky-col">Table 2 · x</th>${hist
-    .map((row, ri) => {
-      const tag = row.k === 0 ? "t₀" : `+${row.k}Δt`;
-      const who =
-        row.k === 0 ? "I₀ ; H₀" : row.k % 2 === 1 ? "even" : "odd";
-      const cls =
-        row.k === 0 ? "row-initial" : ri === hist.length - 1 && row.k > 0 ? "row-final" : "";
-      return `<th class="${cls}">${tag}<br><span class="th-name">${who}</span></th>`;
-    })
+    .map((row, ri) => distHeadCell(row, ri === hist.length - 1 && row.k > 0))
     .join("")}</tr>`;
-
-  const body = els0
+  const body = mesh
     .map((e0, i) => {
-      const sub =
-        e0.elementInLayer > 1 || els0.filter((x) => x.name === e0.name).length > 1
-          ? ` #${e0.elementInLayer}`
-          : "";
+      const sub = e0.repeated ? ` #${e0.elementInLayer}` : "";
       const xLabel = Number.isFinite(e0.xc) ? fmt(e0.xc) : "—";
-      const cells = hist
-        .map((row) => {
-          const e = row.elements[i];
-          if (!e) return "<td>—</td>";
-          const arrow = e.copied ? `<span class="copied" title="copied, not updated">↓</span>` : "";
-          return `<td class="${e.copied ? "is-copied" : ""}">${arrow}<span class="ih">${fmt(e.I)}</span><span class="ih">${fmt(e.H)}</span></td>`;
-        })
-        .join("");
+      const cells = hist.map((row) => distCell(row, i)).join("");
       return `<tr><th class="sticky-col">${i + 1} · ${e0.name}${sub}<br><span class="th-name">x = ${xLabel} m</span></th>${cells}</tr>`;
     })
     .join("");
-
   els.distTable.innerHTML = `<thead>${head}</thead><tbody>${body}</tbody>`;
+}
+
+function appendTables(rows) {
+  if (!rows.length) return;
+  const body1 = els.stepTable?.tBodies?.[0];
+  const head2 = els.distTable?.tHead?.rows?.[0];
+  const body2 = els.distTable?.tBodies?.[0];
+  if (!body1 || !head2 || !body2) {
+    renderVlnaTable();
+    renderDistanceTable();
+    return;
+  }
+  const prevFinal = els.stepTable.querySelector("tr.row-final");
+  if (prevFinal) prevFinal.classList.remove("row-final");
+  const prevHead = els.distTable.querySelector("th.row-final");
+  if (prevHead) prevHead.classList.remove("row-final");
+  for (const row of rows) {
+    body1.insertAdjacentHTML("beforeend", stepRowHtml(row, false));
+    head2.insertAdjacentHTML("beforeend", distHeadCell(row, false));
+    [...body2.rows].forEach((tr, i) => tr.insertAdjacentHTML("beforeend", distCell(row, i)));
+  }
+  const last = rows[rows.length - 1];
+  if (last.k > 0) {
+    body1.querySelector(`tr[data-k="${last.k}"]`)?.classList.add("row-final");
+    head2.querySelector(`th[data-k="${last.k}"]`)?.classList.add("row-final");
+  }
+}
+
+function dropOldestTableStep(k) {
+  els.stepTable?.querySelector(`tr[data-k="${k}"]`)?.remove();
+  els.distTable?.querySelectorAll(`[data-k="${k}"]`).forEach((node) => node.remove());
 }
 
 function refreshTable(force = false) {
@@ -586,9 +624,26 @@ function refreshTable(force = false) {
   if (!state.tableDirty && !force) return;
   const now = performance.now();
   if (!force && state.running && now - state.lastTablePaint < 80) return;
-  renderVlnaTable();
-  renderDistanceTable();
-  refreshSampleControls();
+  const shown = tableHistory();
+  if (!state.tableBuilt || force || !state.paintedCount) {
+    renderVlnaTable();
+    renderDistanceTable();
+    refreshSampleControls();
+    state.tableBuilt = true;
+  } else {
+    const have = new Set(
+      [...(els.stepTable.tBodies[0]?.rows || [])]
+        .map((tr) => Number(tr.dataset.k))
+        .filter((k) => Number.isFinite(k))
+    );
+    const missing = shown.filter((row) => !have.has(row.k));
+    for (const k of have) {
+      if (!shown.some((row) => row.k === k)) dropOldestTableStep(k);
+    }
+    appendTables(missing);
+    refreshSampleControls();
+  }
+  state.paintedCount = shown.length;
   state.tableDirty = false;
   state.lastTablePaint = now;
   els.stepTableWrap.scrollTop = els.stepTableWrap.scrollHeight;
@@ -596,23 +651,26 @@ function refreshTable(force = false) {
 }
 
 function summaryCsv() {
-  const hist = state.history;
-  if (hist.length < 1) return "";
-  const head = hist[0].elements.map((e, i) => `x${i + 1}_${e.name}`);
-  const row = (label, pick) => {
-    const vals = hist[pick].elements.flatMap((e) => [fmt(e.I), fmt(e.H)]);
+  const initial = state.initial;
+  const final = state.history[state.history.length - 1];
+  const mesh = state.mesh;
+  if (!initial || !final || !mesh) return "";
+  const head = mesh.map((e, i) => `x${i + 1}_${e.name}`);
+  const row = (label, src) => {
+    const vals = src.elements.flatMap((e) => [e.I, e.H]);
     return [label, ...vals].join(",");
   };
   const cols = head.flatMap((h) => [`I_${h}`, `H_${h}`]).join(",");
-  return `# initial and final loading I(x); H(x)\n${cols}\n${row("initial", 0)}\n${row("final", hist.length - 1)}`;
+  return `# initial and final loading I(x); H(x)\n${cols}\n${row("initial", initial)}\n${row("final", final)}`;
 }
 
 function interfaceCsv() {
-  const hist = state.history;
+  const hist = tableHistory();
   const i = state.interfaceIndex;
-  if (hist.length < 1 || i < 0) return "";
-  const left = hist[0].elements[i];
-  const right = hist[0].elements[i + 1];
+  const mesh = state.mesh;
+  if (hist.length < 1 || i < 0 || !mesh) return "";
+  const left = mesh[i];
+  const right = mesh[i + 1];
   if (!left || !right) return "";
   const lines = [
     `# interface ${i + 1}|${i + 2}  ${left.name} · ${right.name}`,
@@ -621,44 +679,41 @@ function interfaceCsv() {
   hist.forEach((row) => {
     const L = row.elements[i];
     const R = row.elements[i + 1];
-    lines.push(
-      [
-        row.k,
-        row.t,
-        row.k,
-        L.I,
-        L.H,
-        R.I,
-        R.H,
-        L.sigma,
-        L.u,
-        R.sigma,
-        R.u,
-      ].join(",")
-    );
+    lines.push([row.k, row.t, row.k, L.I, L.H, R.I, R.H, L.sigma, L.u, R.sigma, R.u].join(","));
   });
   return lines.join("\n");
 }
 
+function csvCell(v) {
+  return `"${String(v).replaceAll('"', '""')}"`;
+}
+
 function distTableCsv() {
-  if (!els.distTable) return "";
-  return [...els.distTable.querySelectorAll("tr")]
-    .map((tr) =>
-      [...tr.children]
-        .map((td) => `"${td.innerText.replace(/\s+/g, " ").replaceAll('"', '""')}"`)
-        .join(",")
-    )
-    .join("\n");
+  const hist = tableHistory();
+  const mesh = state.mesh;
+  if (!hist.length || !mesh) return "";
+  const head = ["x", ...hist.map((row) => `k=${row.k}`)].map(csvCell).join(",");
+  const body = mesh.map((e0, i) => {
+    const cells = hist.flatMap((row) => {
+      const e = row.elements[i];
+      return e ? [e.I, e.H] : ["", ""];
+    });
+    return [`${i + 1} ${e0.name} x=${e0.xc}`, ...cells].map(csvCell).join(",");
+  });
+  return [head, ...body].join("\n");
 }
 
 function tableCsv() {
-  return [...els.stepTable.querySelectorAll("tr")]
-    .map((tr) =>
-      [...tr.children]
-        .map((td) => `"${td.innerText.replace(/\s+/g, " ").replaceAll('"', '""')}"`)
-        .join(",")
-    )
-    .join("\n");
+  const hist = tableHistory();
+  const mesh = state.mesh;
+  if (!hist.length || !mesh) return "";
+  const head = ["step", ...mesh.map((e, i) => `${i + 1} ${e.name}`)].map(csvCell).join(",");
+  const meta = (label, key) => [label, ...mesh.map((e) => e[key])].map(csvCell).join(",");
+  const rows = hist.map((row) => {
+    const vals = row.elements.flatMap((e) => [e.I, e.H]);
+    return [`k=${row.k}`, ...vals].map(csvCell).join(",");
+  });
+  return [head, meta("Z", "z"), meta("m", "m"), meta("dx", "dx"), ...rows].join("\n");
 }
 
 function readLayersFromForm() {
@@ -677,6 +732,10 @@ function rebuild() {
   if (!state.layers.length) {
     state.sim = null;
     state.history = [];
+    state.initial = null;
+    state.mesh = null;
+    state.tableBuilt = false;
+    state.paintedCount = 0;
     state.stepCount = 0;
     state.running = false;
     state.lastSnap = null;
@@ -714,6 +773,10 @@ function rebuild() {
   );
   state.stepCount = 0;
   state.history = [];
+  state.initial = null;
+  state.mesh = null;
+  state.tableBuilt = false;
+  state.paintedCount = 0;
   recordSnapshot(snap0);
   state.running = false;
   els.play.textContent = "Play";
@@ -798,6 +861,7 @@ els.segBody.addEventListener("change", (e) => {
     if (state.layers[i].n % 2 === 1) state.layers[i].n += 1;
   } else state.layers[i][k] = Number(t.value);
   renderLayerTable();
+  rebuild();
 });
 
 els.segBody.addEventListener("click", (e) => {
@@ -888,7 +952,7 @@ els.sampleElem?.addEventListener("change", () => {
 
 els.sampleT?.addEventListener("change", () => {
   const t = Number(els.sampleT.value);
-  if (!Number.isFinite(t) || !state.history.length) return;
+  if (!Number.isFinite(t) || !tableHistory().length) return;
   state.sampleStepIdx = nearestHistoryIndexByT(t);
   els.sampleStep.value = String(state.sampleStepIdx);
   syncSampleCoordInputs();
@@ -897,9 +961,8 @@ els.sampleT?.addEventListener("change", () => {
 
 els.sampleX?.addEventListener("change", () => {
   const x = Number(els.sampleX.value);
-  const row = state.history[state.sampleStepIdx] || state.history[0];
-  if (!Number.isFinite(x) || !row) return;
-  state.sampleElemIdx = nearestElementIndexByX(x, row.elements);
+  if (!Number.isFinite(x) || !state.mesh?.length) return;
+  state.sampleElemIdx = nearestElementIndexByX(x, state.mesh);
   els.sampleElem.value = String(state.sampleElemIdx);
   syncSampleCoordInputs();
   updateSampleReadout();

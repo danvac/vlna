@@ -16,6 +16,13 @@ function niceMax(values, floor = 1e-6) {
   return m;
 }
 
+function axisLabel(v) {
+  if (!Number.isFinite(v)) return "—";
+  const a = Math.abs(v);
+  if (a !== 0 && (a < 1e-3 || a >= 1e6)) return v.toExponential(3);
+  return String(Number(v.toPrecision(6)));
+}
+
 /** Spatial profile: stress + particle velocity along the sandwich. */
 export function drawProfile(ctx, snap, opts = {}) {
   const W = ctx.canvas.width;
@@ -100,9 +107,9 @@ export function drawProfile(ctx, snap, opts = {}) {
   ctx.fillText("σ [Pa] (solid) / uₚ [m/s] (dashed)", pad.l, 16);
   ctx.fillText("x → [m]", pad.l + pw - 48, H - 12);
   ctx.fillStyle = "#b33a3a";
-  ctx.fillText(`±${sMax.toPrecision(3)}`, 4, pad.t + 10);
+  ctx.fillText(`±${axisLabel(sMax)}`, 4, pad.t + 10);
   ctx.fillStyle = "#1f5f8b";
-  ctx.fillText(`u ±${uMax.toPrecision(3)}`, 4, pad.t + 26);
+  ctx.fillText(`u ±${axisLabel(uMax)}`, 4, pad.t + 26);
 
   return { sMax, uMax };
 }
@@ -121,10 +128,12 @@ export function drawImpedancePlane(ctx, probe) {
 
   const pad = 40;
   const { L, R, star } = probe;
-  const vals = [L.sigma, L.u, R.sigma, R.u, star.sigma, star.u, L.z, R.z];
-  const span = niceMax(vals, 0.2) * 1.4;
-  const xOf = (u) => pad + ((u + span) / (2 * span)) * (W - 2 * pad);
-  const yOf = (s) => H - pad - ((s + span) / (2 * span)) * (H - 2 * pad);
+  // σ and uₚ have different units, and Z is not a coordinate, so each axis
+  // is scaled from the interface points only.
+  const sSpan = niceMax([L.sigma, R.sigma, star.sigma], 0.2) * 1.4;
+  const uSpan = niceMax([L.u, R.u, star.u], 0.2) * 1.4;
+  const xOf = (u) => pad + ((u + uSpan) / (2 * uSpan)) * (W - 2 * pad);
+  const yOf = (s) => H - pad - ((s + sSpan) / (2 * sSpan)) * (H - 2 * pad);
 
   // axes
   ctx.strokeStyle = "#2a2a28";
@@ -134,15 +143,15 @@ export function drawImpedancePlane(ctx, probe) {
   ctx.moveTo(xOf(0), pad);
   ctx.lineTo(xOf(0), H - pad);
   ctx.stroke();
-  ctx.fillText("uₚ [m/s] →", W - pad - 58, yOf(0) - 6);
-  ctx.fillText("σ [Pa]", xOf(0) + 6, pad + 12);
+  ctx.fillText(`uₚ [m/s] →  ±${axisLabel(uSpan)}`, W - pad - 120, yOf(0) - 6);
+  ctx.fillText(`σ [Pa]  ±${axisLabel(sSpan)}`, xOf(0) + 6, pad + 12);
 
   function lineThrough(u0, s0, z, color, label) {
     // impedance line through (u0,s0) with slope ±z (both flips drawn faintly)
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.5;
-    const u1 = -span;
-    const u2 = span;
+    const u1 = -uSpan;
+    const u2 = uSpan;
     // line with slope +z: s - s0 = z (u - u0)
     ctx.beginPath();
     ctx.moveTo(xOf(u1), yOf(s0 + z * (u1 - u0)));
@@ -179,7 +188,7 @@ export function drawImpedancePlane(ctx, probe) {
   ctx.fillStyle = "#2a2a28";
   ctx.font = "12px 'IBM Plex Sans', system-ui, sans-serif";
   ctx.fillText(
-    `σ* = ${star.sigma.toPrecision(4)}   u* = ${star.u.toPrecision(4)}`,
+    `σ* = ${axisLabel(star.sigma)} Pa   u* = ${axisLabel(star.u)} m/s`,
     pad,
     H - 12
   );

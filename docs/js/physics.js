@@ -55,16 +55,24 @@ function makeElement(layer, layerId, localIndex, x0, dt, S) {
 /** layers: {name, rho, c, n, sigma0, u0}[] */
 export function buildElements(layers, dt, S) {
   const elements = [];
+  const segments = layers.map((L, id) => ({
+    id,
+    name: L.name,
+    rho: L.rho,
+    c: L.c,
+    length: 0,
+  }));
   let x = 0;
   layers.forEach((layer, layerId) => {
     const n = Math.max(2, Math.floor(Number(layer.n) || 2));
     for (let i = 0; i < n; i++) {
       const el = makeElement({ ...layer, n }, layerId, i, x, dt, S);
       elements.push(el);
+      segments[layerId].length += el.dx;
       x += el.dx;
     }
   });
-  return { elements, totalLength: x, layers, dt, S };
+  return { elements, totalLength: x, layers, dt, S, segments };
 }
 
 export function createSimulator(model) {
@@ -92,13 +100,7 @@ export function createSimulator(model) {
       elements: cells,
       totalLength: model.totalLength,
       layers,
-      segments: layers.map((L, id) => ({
-        id,
-        name: L.name,
-        rho: L.rho,
-        c: L.c,
-        length: cells.filter((c) => c.layerId === id).reduce((a, c) => a + c.dx, 0),
-      })),
+      segments: model.segments,
     };
   }
 
