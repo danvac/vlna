@@ -4,13 +4,17 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>VLNA — 1D finite-element wave table</title>
+    <meta
+      name="description"
+      content="VLNA: plane 1D waves on a chain of finite elements. Impulse I and momentum H update on even, then odd, impedance interfaces."
+    />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap"
       rel="stylesheet"
     />
-    <link rel="stylesheet" href="styles.css?v=17" />
+    <link rel="stylesheet" href="styles.css?v=19" />
   </head>
   <body>
     <div class="app">
@@ -18,13 +22,14 @@
         <div class="brand">
           <h1>VLNA</h1>
           <p>
-            1D planar waves on even/odd impedance interfaces — impulse
-            <i>I</i> = σ S Δt and momentum <i>H</i> = m uₚ, eqs. (34), (36), (38).
+            Plane 1D waves on a chain of finite elements. Each step updates impulse
+            <i>I</i> and momentum <i>H</i> on even, then odd, impedance interfaces.
+            <a href="#about">About VLNA</a>
           </p>
         </div>
         <div class="status">
           <span id="t-label">t = 0</span>
-          <span id="step-label">step 0 / 24</span>
+          <span id="step-label">step 0 / 48</span>
           <span id="parity-label">next: even interfaces</span>
           <span id="e-label">E / E₀ = 1</span>
         </div>
@@ -48,7 +53,7 @@
         <section>
           <h2>Layers → elements (Δx = C Δt each)</h2>
           <p class="hint">
-            Each layer needs <strong>n ≥ 2</strong> identical elements (pairs at edges, hammer, and
+            Each layer needs an even <strong>n ≥ 2</strong> of identical elements (pairs at edges, hammer, and
             inserts). Edge pads use free-field <i>Z</i>₀ = ρ₀<i>C</i>₀ (non-zero).
           </p>
           <div class="layers-table-wrap">
@@ -102,7 +107,7 @@
 
         <section>
           <h2>Sample at (t, x)</h2>
-          <p class="hint">Pick a recorded time step and element (or enter \(x\) / \(t\) to snap to nearest).</p>
+          <p class="hint">Pick a recorded time step and element, or enter <i>t</i> and <i>x</i> to snap to the nearest cell.</p>
           <label>
             Time step
             <select id="sample-step"></select>
@@ -146,7 +151,7 @@
             <div><dt>Z</dt><dd>acoustic impedance = ρ C <span class="unit-inline">[Pa·s/m]</span></dd></div>
             <div><dt>m</dt><dd>element mass = Z S Δt <span class="unit-inline">[kg]</span></dd></div>
             <div><dt>Δx</dt><dd>element length = C Δt <span class="unit-inline">[m]</span></dd></div>
-            <div><dt>n</dt><dd>elements in layer (pairs, ≥ 2)</dd></div>
+            <div><dt>n</dt><dd>elements in layer (even, ≥ 2)</dd></div>
             <div><dt>↓</dt><dd>edge element copied, not updated</dd></div>
           </dl>
           <ul class="legend-swatches">
@@ -159,14 +164,11 @@
         </section>
 
         <p class="footnote">
-          Hammer cycle: total momentum <i>H</i>₀ accumulates in the last body element at the
-          right pad; the next step launches a tensile wave (−<i>I</i>) to the left while
-          particles (+<i>H</i>) still move +<i>x</i>. At the left hammer–pad interface,
-          <i>I</i>+<i>H</i> in one step restores the edge momentum to <i>H</i>₀; that state
-          cannot hold, so a new stress wave forms and the process repeats. Rod and hammer
-          drift +<i>x</i> as a sum of those velocity increments. The scheme has no heat or
-          acoustic losses, and after impact the hammer–body joint also transmits tension
-          (separation is not modelled).
+          Hammer → anvil: at the right pad the last anvil elements unload and keep
+          <i>u</i>ₚ near the original hammer speed. A tensile wave then runs −<i>x</i>
+          while particles still move +<i>x</i>. At the left pad the hammer recovers that
+          speed, a new compression wave forms, and the cycle repeats. See
+          <a href="#about">About VLNA</a>.
         </p>
       </aside>
 
@@ -207,6 +209,86 @@
           </div>
         </figure>
       </main>
+
+      <article class="about" id="about">
+        <h2>About VLNA</h2>
+        <p>
+          This page is a web table for Jiří Majzlík’s <strong>VLNA</strong> scheme:
+          plane one-dimensional waves on a layered bar. The bar is cut into finite
+          elements whose length is one wave travel in one time step,
+          Δ<i>x</i><sub>i</sub> = <i>C</i><sub>i</sub> Δ<i>t</i>. Each element stores
+          impulse of force <i>I</i> = σ <i>S</i> Δ<i>t</i> and momentum
+          <i>H</i> = <i>m</i> <i>u</i>ₚ. Compression is positive.
+        </p>
+        <p>
+          Pick a preset or build a stack of layers (density ρ, wave speed <i>C</i>,
+          even element count <i>n</i> ≥ 2, initial particle velocity <i>u</i>₀ and
+          stress σ₀). Edge pads use a small free-field impedance
+          <i>Z</i>₀ = ρ₀<i>C</i>₀ so the ends behave as nearly free surfaces.
+          <strong>Reset</strong> rebuilds the table, <strong>Step</strong> advances
+          one Δ<i>t</i>, and <strong>Play</strong> runs with the chosen delay.
+          The plots show σ and <i>u</i>ₚ along the bar and the σ–<i>u</i>ₚ
+          construction at the selected interface. Tables 1 and 2 list <i>I</i> and
+          <i>H</i> in time and in distance; both can be downloaded as CSV, together
+          with a sample at (<i>t</i>, <i>x</i>) and the probe history.
+        </p>
+
+        <h3>Algorithm</h3>
+        <ul>
+          <li><i>Z</i><sub>i</sub> = ρ<sub>i</sub><i>C</i><sub>i</sub>, <i>m</i><sub>i</sub> = <i>Z</i><sub>i</sub> <i>S</i> Δ<i>t</i></li>
+          <li>Even steps update interfaces 2|3, 4|5, … with eqs. (34), (36), (38)</li>
+          <li>Odd steps update interfaces 1|2, 3|4, …</li>
+          <li>An unpaired edge element keeps the previous <i>I</i> and <i>H</i> (marked ↓)</li>
+          <li>Tables keep the initial state and the latest 80 steps</li>
+        </ul>
+
+        <h3>Hammer → anvil cycle</h3>
+        <p>
+          On the hammer → anvil preset the compression front reaches the right
+          free-field pad. The last anvil elements then unload (<i>I</i> ≈ 0) and keep
+          a particle speed near the original hammer speed <i>u</i>₀, so each of those
+          elements holds <i>H</i> ≈ <i>m</i> <i>u</i>₀. The next step launches a
+          tensile wave (−<i>I</i>) running −<i>x</i>, while particles (+<i>H</i>)
+          still move +<i>x</i>. When that front reaches the left hammer–pad
+          interface, the hammer unloads and its elements recover <i>u</i>₀. That
+          stress-free motion is not an equilibrium with the anvil, so a new
+          compression wave forms. The cycle repeats; hammer and anvil drift +<i>x</i>
+          as a sum of those velocity increments.
+        </p>
+
+        <h3>Known limits</h3>
+        <ul>
+          <li>No internal losses (heat, sound radiation)</li>
+          <li>After impact the hammer and anvil stay one piece, so tensile waves also cross that joint</li>
+        </ul>
+
+        <h3>Source</h3>
+        <p>
+          Jiří Majzlík, VLNA notes on
+          <a href="https://commons.wikimedia.org/wiki/Special:ListFiles/Ji%C5%99%C3%AD_Majzl%C3%ADk">Wikimedia Commons</a>.
+          The notes cite the earlier program VLNA by Hrdlička and Věříš
+          (Synthesia Pardubice, 1971–1990). The graphic note is the σ–<i>u</i>ₚ
+          construction used by the probe plot; the layered-scheme note is the table
+          itself, including eqs. (34), (36), (38).
+        </p>
+        <ul>
+          <li>
+            <a href="https://commons.wikimedia.org/wiki/File:VLNA_grafick%C3%A9_%C5%99e%C5%A1en%C3%AD_2024_III.pdf">VLNA grafické řešení 2024 III.pdf</a>
+            (16 Dec 2024)
+          </li>
+          <li>
+            <a href="https://commons.wikimedia.org/wiki/File:VLNAvrstven%C3%A1soustava_%C3%BAprava_II_%C5%BEiv%C3%A1_expedice_III.pdf">VLNAvrstvenásoustava úprava II živá expedice III.pdf</a>
+            (26 Oct 2024)
+          </li>
+        </ul>
+        <p class="about-links">
+          <a href="https://github.com/danvac/vlna">Source on GitHub</a>
+          ·
+          <a href="https://github.com/danvac/vlna/blob/main/README.md">README</a>
+          ·
+          <a href="https://github.com/danvac/vlna/blob/main/README.cs.md">Česky</a>
+        </p>
+      </article>
     </div>
     <script type="module" src="js/app.js?v=19"></script>
   </body>

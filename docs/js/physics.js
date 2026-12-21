@@ -6,9 +6,10 @@
  * One step updates either even or odd interfaces with eqs. (34), (36), (38).
  * Unpaired edge elements keep the previous I, H (↓ in the table).
  *
- * Hammer–anvil: H₀ piles up at the right pad; next step a tensile wave (−I)
- * runs −x while particles (+H) still move +x. At the left pad, I+H restores
- * the edge momentum to H₀ and a new wave forms. Cycle repeats; net +x drift.
+ * Hammer–anvil: at the right pad the last anvil elements unload and keep u_p
+ * near the original hammer speed. A tensile wave (−I) then runs −x while
+ * particles (+H) still move +x. At the left pad the hammer recovers that
+ * speed and a new compression wave forms. Cycle repeats; net +x drift.
  * No heat/sound losses. Joints transmit tension (no separation).
  */
 
