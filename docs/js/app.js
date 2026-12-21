@@ -107,6 +107,7 @@ const state = {
   tableBuilt: false,
   paintedCount: 0,
   lastTablePaint: 0,
+  layersLabel: "hammer",
 };
 
 const els = {
@@ -376,6 +377,36 @@ function layersCsv() {
     [csvEscape(L.name), L.rho, L.c, L.n, L.u0, L.sigma0].join(",")
   );
   return [header, ...rows].join("\n");
+}
+
+function fileSafeLabel(text) {
+  const cleaned = String(text ?? "")
+    .normalize("NFKD")
+    .replace(/[^\w.-]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return cleaned || "custom";
+}
+
+function uploadedLayersLabel(filename) {
+  let stem = String(filename || "")
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.[^.]+$/, "");
+  stem = stem.replace(/^vlna-layers-/i, "");
+  stem = stem.replace(/-\d+layers-\d{8}-\d{6}$/i, "");
+  return fileSafeLabel(stem);
+}
+
+function layersDownloadName() {
+  const now = new Date();
+  const pad = (n) => String(n).padStart(2, "0");
+  const stamp = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}`;
+  const label = fileSafeLabel(state.layersLabel || "custom");
+  return `vlna-layers-${label}-${state.layers.length}layers-${stamp}.csv`;
+}
+
+function markLayersCustom() {
+  state.layersLabel = "custom";
 }
 
 /** Download UTF-8 CSV (open tabular format). */
@@ -838,6 +869,7 @@ function applyPreset(name) {
   const p = PRESETS[name];
   if (!p) return;
   state.layers = structuredClone(p.layers);
+  state.layersLabel = name;
   state.dt = p.dt;
   state.S = p.S;
   if (p.maxSteps != null) {
@@ -860,6 +892,7 @@ els.segBody.addEventListener("change", (e) => {
     state.layers[i].n = Math.max(2, Math.floor(Number(t.value) || 2));
     if (state.layers[i].n % 2 === 1) state.layers[i].n += 1;
   } else state.layers[i][k] = Number(t.value);
+  markLayersCustom();
   renderLayerTable();
   rebuild();
 });
@@ -869,6 +902,7 @@ els.segBody.addEventListener("click", (e) => {
   if (!(t instanceof HTMLElement) || t.dataset.del === undefined) return;
   if (!state.layers.length) return;
   state.layers.splice(Number(t.dataset.del), 1);
+  markLayersCustom();
   renderLayerTable();
   rebuild();
 });
@@ -882,13 +916,14 @@ els.addSeg.addEventListener("click", () => {
     u0: 0,
     sigma0: 0,
   });
+  markLayersCustom();
   renderLayerTable();
   rebuild();
 });
 
 els.copyLayers?.addEventListener("click", () => {
   try {
-    downloadCsv("vlna-layers.csv", layersCsv());
+    downloadCsv(layersDownloadName(), layersCsv());
     flashButton(els.copyLayers, "Downloaded", "Download layers", "Download failed", true);
   } catch {
     flashButton(els.copyLayers, "Downloaded", "Download layers", "Download failed", false);
@@ -906,6 +941,7 @@ els.layersFile?.addEventListener("change", async () => {
   try {
     const text = await file.text();
     const { layers } = parseLayersCsv(text);
+    state.layersLabel = uploadedLayersLabel(file.name);
     applyLayers(layers);
     els.pasteLayers.textContent = "Uploaded";
     setTimeout(() => {
