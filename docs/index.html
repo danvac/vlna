@@ -87,8 +87,8 @@
             <input id="area" type="number" step="any" value="0.0001" />
           </label>
           <label>
-            Steps / frame
-            <input id="speed" type="range" min="1" max="8" value="1" />
+            Step delay <span class="unit-inline">[ms]</span>
+            <input id="step-delay" type="number" min="0" step="10" value="100" />
           </label>
           <label>
             Max steps (0 = unlimited)
@@ -208,6 +208,6 @@
         </figure>
       </main>
     </div>
-    <script type="module" src="js/app.js?v=18"></script>
+    <script type="module" src="js/app.js?v=19"></script>
   </body>
 </html>

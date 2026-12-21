@@ -15,7 +15,7 @@ Open [http://127.0.0.1:8765/](http://127.0.0.1:8765/).
 
 - **Presets:** empty stack, hammer → anvil, sandwich with free-field pads, steel bar with impedance inserts, and **Bez chyb** (shaped steel stress plus PMMA inserts)
 - **Layers:** \(\rho\), \(C\), \(Z\), element count \(n\) (pairs, \(n \ge 2\)), initial \(u_0\) and \(\sigma_0\). Download or upload the layer table as CSV
-- **Step controls:** \(\Delta t\), area \(S\), steps per frame, max steps, and an impedance-plane probe
+- **Step controls:** \(\Delta t\), area \(S\), step delay, max steps, and an impedance-plane probe
 - **Sample at \((t, x)\):** pick a recorded step and element, or type \(t\) and \(x\) to snap to the nearest cell
 - **Plots:** spatial profile of \(\sigma\) and \(u_p\), and the impedance plane at the probe
 - **Table 1:** \(I\) and \(H\) versus time (columns are elements)

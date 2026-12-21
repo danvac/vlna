@@ -90,7 +90,8 @@ const state = {
   dt: PRESETS.hammer.dt,
   S: PRESETS.hammer.S,
   running: false,
-  stepsPerFrame: 1,
+  stepDelayMs: 100,
+  lastStepAt: 0,
   maxSteps: 48,
   stepCount: 0,
   interfaceIndex: 1,
@@ -122,7 +123,7 @@ const els = {
   step: document.getElementById("btn-step"),
   dt: document.getElementById("dt"),
   area: document.getElementById("area"),
-  speed: document.getElementById("speed"),
+  stepDelay: document.getElementById("step-delay"),
   iface: document.getElementById("iface"),
   sampleStep: document.getElementById("sample-step"),
   sampleElem: document.getElementById("sample-elem"),
@@ -750,7 +751,13 @@ function tableCsv() {
 function readLayersFromForm() {
   state.dt = Number(els.dt.value);
   state.S = Number(els.area.value);
-  state.stepsPerFrame = Number(els.speed.value);
+  syncStepDelay();
+}
+
+function syncStepDelay() {
+  const raw = Number(els.stepDelay.value);
+  state.stepDelayMs = Number.isFinite(raw) ? Math.max(0, raw) : 100;
+  els.stepDelay.value = String(state.stepDelayMs);
 }
 
 function rebuild() {
@@ -860,8 +867,11 @@ function stopRun() {
   refreshTable(true);
 }
 
-function loop() {
-  if (state.running) advance(state.stepsPerFrame);
+function loop(now) {
+  if (state.running && now - state.lastStepAt >= state.stepDelayMs) {
+    advance(1);
+    state.lastStepAt = now;
+  }
   requestAnimationFrame(loop);
 }
 
@@ -966,6 +976,7 @@ els.play.addEventListener("click", () => {
   }
   if (remainingSteps() <= 0) rebuild();
   state.running = true;
+  state.lastStepAt = 0;
   els.play.textContent = "Pause";
 });
 
@@ -1021,9 +1032,8 @@ els.maxSteps.addEventListener("input", () => {
   if (remainingSteps() <= 0) stopRun();
 });
 
-els.speed.addEventListener("change", () => {
-  state.stepsPerFrame = Number(els.speed.value);
-});
+els.stepDelay.addEventListener("input", syncStepDelay);
+els.stepDelay.addEventListener("change", syncStepDelay);
 
 els.dt.addEventListener("change", rebuild);
 els.area.addEventListener("change", rebuild);
